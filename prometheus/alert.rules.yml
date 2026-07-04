@@ -1,0 +1,90 @@
+groups:
+  - name: infrastructure_alerts
+    rules:
+      - alert: HostHighCPU
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is above 80% for more than 2 minutes (current value: {{ $value | printf \"%.2f\" }}%)."
+
+      - alert: HostHighMemory
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is above 85% (current value: {{ $value | printf \"%.2f\" }}%)."
+
+      - alert: HostLowDiskSpace
+        expr: (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"})) * 100 > 85
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: "Disk usage is above 85% on {{ $labels.mountpoint }}."
+
+  - name: container_alerts
+    rules:
+      - alert: ContainerDown
+        expr: up{job=~"sample-app|cadvisor|node-exporter"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Target {{ $labels.instance }} for job {{ $labels.job }} has been down for more than 1 minute."
+
+      - alert: ContainerHighCPUUsage
+        expr: sum(rate(container_cpu_usage_seconds_total{name!=""}[3m])) by (name) > 0.8
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} high CPU"
+          description: "Container {{ $labels.name }} CPU usage above 80% for 3 minutes."
+
+  - name: application_alerts
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(app_requests_total{status=~"5.."}[5m])) by (endpoint)
+          /
+          sum(rate(app_requests_total[5m])) by (endpoint) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate on {{ $labels.endpoint }}"
+          description: "More than 10% of requests to {{ $labels.endpoint }} are failing (5xx) over the last 5 minutes."
+
+      - alert: HighRequestLatency
+        expr: histogram_quantile(0.95, sum(rate(app_request_latency_seconds_bucket[5m])) by (le, endpoint)) > 2
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High P95 latency on {{ $labels.endpoint }}"
+          description: "95th percentile latency for {{ $labels.endpoint }} is above 2 seconds."
+
+      - alert: HighQueueDepth
+        expr: business_queue_depth > 20
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Order queue backlog growing"
+          description: "Business queue depth is {{ $value }}, indicating a processing backlog."
+
+      - alert: NoRequestsReceived
+        expr: sum(rate(app_requests_total[10m])) == 0
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "No traffic received"
+          description: "The application has received no requests in the last 10 minutes — possible upstream issue."
